@@ -1,10 +1,10 @@
 version: 1
 env:
   variables:
-    HUGO_VERSION: 0.169.0
-    # SHA-256 of hugo_extended_${HUGO_VERSION}_linux-amd64.tar.gz from the
+    HUGO_VERSION: 0.170.1
+    # SHA-256 of hugo_${HUGO_VERSION}_linux-amd64.tar.gz from the
     # release's checksums file. Update it together with HUGO_VERSION.
-    HUGO_SHA256: c41672a0725d307758a132bc94a962e59760eb33f9ba08c991b81f9881d6fa7d
+    HUGO_SHA256: 841a5462853aefc9942e4de1e8a5d75584b6a5181941e6ad3f1d745190e03cd8
     TZ: Asia/Tokyo
     OPTIMIZED_IMAGES_DIR: static/img/optimized
 frontend:
@@ -17,10 +17,10 @@ frontend:
         - echo "Installing Hugo ${HUGO_VERSION}..."
         # GitHub release downloads intermittently return 5xx; --retry covers
         # transient errors, and the checksum below still verifies the file.
-        - curl -fsSL --retry 3 -o "hugo_extended_${HUGO_VERSION}_linux-amd64.tar.gz" "https://github.com/gohugoio/hugo/releases/download/v${HUGO_VERSION}/hugo_extended_${HUGO_VERSION}_linux-amd64.tar.gz"
-        - echo "${HUGO_SHA256}  hugo_extended_${HUGO_VERSION}_linux-amd64.tar.gz" | sha256sum -c -
-        - tar -C "${HOME}/.local/hugo" -xf "hugo_extended_${HUGO_VERSION}_linux-amd64.tar.gz"
-        - rm "hugo_extended_${HUGO_VERSION}_linux-amd64.tar.gz"
+        - curl -fsSL --retry 3 -o "hugo_${HUGO_VERSION}_linux-amd64.tar.gz" "https://github.com/gohugoio/hugo/releases/download/v${HUGO_VERSION}/hugo_${HUGO_VERSION}_linux-amd64.tar.gz"
+        - echo "${HUGO_SHA256}  hugo_${HUGO_VERSION}_linux-amd64.tar.gz" | sha256sum -c -
+        - tar -C "${HOME}/.local/hugo" -xf "hugo_${HUGO_VERSION}_linux-amd64.tar.gz"
+        - rm "hugo_${HUGO_VERSION}_linux-amd64.tar.gz"
         - 'export PATH="${HOME}/.local/hugo:${PATH}"'
 
         - echo "Verifying installations..."
