@@ -1,5 +1,6 @@
 """Tests scripts/strip_metadata.py against synthetic JPEG and PNG files."""
 
+import hashlib
 import pathlib
 import struct
 import tempfile
@@ -13,7 +14,82 @@ ARTIST = b"Tats Shibata\x00"
 BODY_SERIAL = b"3012345\x00"
 LENS_SERIAL = b"20098765\x00"
 LATITUDE = struct.pack("<6I", 35, 1, 4150998, 100000, 0, 1)
-ICC = strip_metadata.ICC_HEADER + b"\x01\x01" + b"icc-profile-bytes"
+DISPLAY_SERIAL = b"TESTSERIAL42"
+
+DESC = b"desc\x00\x00\x00\x00\x00\x00\x00\x05Test\x00" + bytes(3)
+WTPT = b"XYZ \x00\x00\x00\x00" + struct.pack(">3i", 63190, 65536, 54061)
+TRC = b"curv\x00\x00\x00\x00\x00\x00\x00\x01\x02\x33"
+CALIBRATION = (
+    b"text\x00\x00\x00\x00displayName = Test 1\ndisplaySerialNumber = "
+    + DISPLAY_SERIAL
+    + b"\n\x00"
+)
+META = (
+    b"dict\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x10"
+    + struct.pack(">4I", 32, 24, 56, 4)
+    + "SerialNumber".encode("utf-16-be")
+    + "A1B2".encode("utf-16-be")
+)
+
+
+def icc_profile(tags: list[tuple[bytes, bytes]], profile_id: bool = True) -> bytes:
+    """Returns an ICC v4 display profile holding the tags.
+
+    Entries with identical data share one copy, as rTRC, gTRC, and bTRC often
+    do in real profiles.
+    """
+    table_end = 128 + 4 + 12 * len(tags)
+    heap = b""
+    offsets: dict[bytes, int] = {}
+    table = struct.pack(">I", len(tags))
+    for signature, data in tags:
+        if data not in offsets:
+            heap += b"\x00" * (-len(heap) % 4)
+            offsets[data] = table_end + len(heap)
+            heap += data
+        table += struct.pack(">4sII", signature, offsets[data], len(data))
+    size = table_end + len(heap)
+    header = bytearray(128)
+    struct.pack_into(
+        ">I4sI4s4s4s", header, 0, size, b"appl", 0x04400000, b"mntr", b"RGB ", b"XYZ "
+    )
+    header[36:40] = b"acsp"
+    header[44:48] = b"\x00\x00\x00\x01"  # Flags, excluded from the ID.
+    header[64:68] = b"\x00\x00\x00\x01"  # Rendering intent, also excluded.
+    profile = bytearray(bytes(header) + table + heap)
+    if profile_id:
+        profile[84:100] = icc_id(bytes(profile))
+    return bytes(profile)
+
+
+def icc_id(profile: bytes) -> bytes:
+    """Returns the ICC profile ID: MD5 with flags, intent, and ID zeroed."""
+    zeroed = bytearray(profile)
+    zeroed[44:48] = bytes(4)
+    zeroed[64:68] = bytes(4)
+    zeroed[84:100] = bytes(16)
+    return hashlib.md5(zeroed).digest()
+
+
+def icc_tags(profile: bytes) -> dict[bytes, bytes]:
+    """Returns {signature: data} and checks that the profile is well formed."""
+    (size,) = struct.unpack_from(">I", profile, 0)
+    assert size == len(profile), (size, len(profile))
+    assert profile[36:40] == b"acsp"
+    (count,) = struct.unpack_from(">I", profile, 128)
+    tags = {}
+    for index in range(count):
+        signature, offset, length = struct.unpack_from(
+            ">4sII", profile, 132 + 12 * index
+        )
+        assert offset % 4 == 0 and offset + length <= size
+        tags[signature] = profile[offset : offset + length]
+    return tags
+
+
+BASE_TAGS = [(b"desc", DESC), (b"wtpt", WTPT), (b"rTRC", TRC), (b"gTRC", TRC)]
+PROFILE = icc_profile(BASE_TAGS)
+ICC = strip_metadata.ICC_HEADER + b"\x01\x01" + PROFILE
 JFIF = b"JFIF\x00\x01\x02\x00\x00\x01\x00\x01\x00\x00"
 DQT = b"\xff\xdb\x00\x08\x00quant"
 SCAN = b"\xff\xda\x00\x08scan-data\xff\xd9"
@@ -160,7 +236,22 @@ PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 IHDR = chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
 IDAT = chunk(b"IDAT", zlib.compress(b"\x00\xff\x00\x00"))
 IEND = chunk(b"IEND", b"")
-ICCP = chunk(b"iCCP", b"Display P3\x00\x00" + zlib.compress(b"icc"))
+ICCP = chunk(b"iCCP", b"Display P3\x00\x00" + zlib.compress(PROFILE))
+
+
+def iccp(profile: bytes) -> bytes:
+    return chunk(b"iCCP", b"Display\x00\x00" + zlib.compress(profile))
+
+
+def png_profile(data: bytes) -> tuple[bytes, bytes]:
+    """Returns (profile name, profile) of the PNG's single iCCP chunk."""
+    payloads = [payload for kind, payload in png_chunks(data) if kind == b"iCCP"]
+    assert len(payloads) == 1
+    name, _, rest = payloads[0].partition(b"\x00")
+    assert rest[0] == 0
+    return name, zlib.decompress(rest[1:])
+
+
 PHYS = chunk(b"pHYs", struct.pack(">IIB", 2835, 2835, 1))
 SRGB = chunk(b"sRGB", b"\x00")
 
@@ -394,6 +485,125 @@ class PngTest(unittest.TestCase):
     def test_rejects_missing_iend(self) -> None:
         with self.assertRaises(ValueError):
             strip_metadata.strip_metadata(PNG_SIGNATURE + IHDR + IDAT)
+
+
+class IccTest(unittest.TestCase):
+    def test_removes_display_serial_tag_from_png_profile(self) -> None:
+        profile = icc_profile(BASE_TAGS + [(b"pICS", CALIBRATION)])
+        data = PNG_SIGNATURE + IHDR + iccp(profile) + IDAT + IEND
+        out = strip_metadata.strip_metadata(data)
+        assert out is not None
+        name, cleaned = png_profile(out)
+        self.assertEqual(name, b"Display")
+        self.assertNotIn(DISPLAY_SERIAL, cleaned)
+        self.assertEqual(
+            icc_tags(cleaned),
+            {b"desc": DESC, b"wtpt": WTPT, b"rTRC": TRC, b"gTRC": TRC},
+        )
+        self.assertEqual(cleaned[84:100], icc_id(cleaned))
+        self.assertEqual(cleaned[44:48], b"\x00\x00\x00\x01")
+        self.assertTrue(out.endswith(IDAT + IEND))
+
+    def test_removes_meta_tag_with_serial_key(self) -> None:
+        profile = icc_profile([(b"meta", META)] + BASE_TAGS)
+        data = PNG_SIGNATURE + IHDR + iccp(profile) + IDAT + IEND
+        out = strip_metadata.strip_metadata(data)
+        assert out is not None
+        self.assertEqual(
+            set(icc_tags(png_profile(out)[1])), {b"desc", b"wtpt", b"rTRC", b"gTRC"}
+        )
+
+    def test_leaves_profile_id_zero_when_absent(self) -> None:
+        profile = icc_profile(BASE_TAGS + [(b"pICS", CALIBRATION)], profile_id=False)
+        data = PNG_SIGNATURE + IHDR + iccp(profile) + IDAT + IEND
+        out = strip_metadata.strip_metadata(data)
+        assert out is not None
+        self.assertEqual(png_profile(out)[1][84:100], bytes(16))
+
+    def test_removes_display_make_and_model_tag_with_ids(self) -> None:
+        mmod = (
+            b"mmod"
+            + bytes(4)
+            + struct.pack(">4I", 0x10AC, 0xA0C4, 0x12345678, 0)
+            + bytes(16)
+        )
+        profile = icc_profile(BASE_TAGS + [(b"mmod", mmod)])
+        data = PNG_SIGNATURE + IHDR + iccp(profile) + IDAT + IEND
+        out = strip_metadata.strip_metadata(data)
+        assert out is not None
+        self.assertNotIn(b"mmod", icc_tags(png_profile(out)[1]))
+
+    def test_keeps_empty_display_make_and_model_tag(self) -> None:
+        profile = icc_profile(BASE_TAGS + [(b"mmod", b"mmod" + bytes(36))])
+        data = PNG_SIGNATURE + IHDR + iccp(profile) + IDAT + IEND
+        self.assertIsNone(strip_metadata.strip_metadata(data))
+
+    def test_png_check_mode_reports_display_serial(self) -> None:
+        profile = icc_profile(BASE_TAGS + [(b"pICS", CALIBRATION)])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "screen.png"
+            path.write_bytes(PNG_SIGNATURE + IHDR + iccp(profile) + IDAT + IEND)
+            self.assertEqual(strip_metadata.main([str(path)]), 1)
+
+    def test_removes_display_serial_from_split_jpeg_profile(self) -> None:
+        profile = icc_profile(BASE_TAGS + [(b"pICS", CALIBRATION)])
+        half = len(profile) // 2
+        data = (
+            b"\xff\xd8"
+            + segment(0xE0, JFIF)
+            + segment(0xE2, strip_metadata.ICC_HEADER + b"\x01\x02" + profile[:half])
+            + segment(0xE2, strip_metadata.ICC_HEADER + b"\x02\x02" + profile[half:])
+            + DQT
+            + SCAN
+        )
+        out = strip_metadata.strip_metadata(data)
+        assert out is not None
+        icc = [
+            out[start + 4 : end]
+            for marker, start, end in strip_metadata.jpeg_segments(out)
+            if marker == 0xE2
+        ]
+        self.assertEqual(len(icc), 1)
+        self.assertEqual(icc[0][:14], strip_metadata.ICC_HEADER + b"\x01\x01")
+        self.assertEqual(
+            icc_tags(icc[0][14:]),
+            {b"desc": DESC, b"wtpt": WTPT, b"rTRC": TRC, b"gTRC": TRC},
+        )
+        self.assertTrue(out.startswith(b"\xff\xd8" + segment(0xE0, JFIF)))
+        self.assertTrue(out.endswith(DQT + SCAN))
+
+    def test_splits_large_jpeg_profile_into_segments(self) -> None:
+        lut = b"mft2" + bytes(100000)
+        profile = icc_profile(BASE_TAGS + [(b"A2B0", lut), (b"pICS", CALIBRATION)])
+        chunks = [profile[i : i + 60000] for i in range(0, len(profile), 60000)]
+        data = b"\xff\xd8"
+        for seq, part in enumerate(chunks, 1):
+            data += segment(
+                0xE2, strip_metadata.ICC_HEADER + bytes([seq, len(chunks)]) + part
+            )
+        out = strip_metadata.strip_metadata(data + DQT + SCAN)
+        assert out is not None
+        icc = [
+            out[start + 4 : end]
+            for marker, start, end in strip_metadata.jpeg_segments(out)
+            if marker == 0xE2
+        ]
+        self.assertEqual([part[12:14] for part in icc], [b"\x01\x02", b"\x02\x02"])
+        self.assertEqual(icc_tags(b"".join(part[14:] for part in icc))[b"A2B0"], lut)
+
+    def test_rejects_serial_in_tag_the_transform_needs(self) -> None:
+        desc = b"desc\x00\x00\x00\x00\x00\x00\x00\x0dSerial 1234\x00\x00"
+        profile = icc_profile([(b"desc", desc)] + BASE_TAGS[1:])
+        with self.assertRaises(ValueError):
+            strip_metadata.strip_metadata(
+                PNG_SIGNATURE + IHDR + iccp(profile) + IDAT + IEND
+            )
+
+    def test_rejects_malformed_profile(self) -> None:
+        for profile in (b"icc", PROFILE[:-4], PROFILE[:128] + struct.pack(">I", 1000)):
+            data = PNG_SIGNATURE + IHDR + iccp(profile) + IDAT + IEND
+            with self.subTest(profile=profile[:8]), self.assertRaises(ValueError):
+                strip_metadata.strip_metadata(data)
 
 
 class FormatTest(unittest.TestCase):

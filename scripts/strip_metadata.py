@@ -21,11 +21,15 @@ re-encoded:
   and pHYs. A Copyright or Author text, or the eXIf Copyright or Artist, is
   written back as a single tEXt chunk each (iTXt when the text is not
   Latin-1) at the position of the first dropped chunk.
+- An ICC profile in either format loses the tags that hold a display serial
+  number, which display calibration tools write, and keeps every other tag.
+  The profile is rewritten only when such a tag exists.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import pathlib
 import struct
 import sys
@@ -48,6 +52,18 @@ TYPE_SIZES = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4
 DROPPED_PNG_CHUNKS = frozenset({b"caBX", b"eXIf", b"iTXt", b"tEXt", b"tIME", b"zTXt"})
 TEXT_CHUNKS = frozenset({b"iTXt", b"tEXt", b"zTXt"})
 PNG_TEXT_KEYS = {b"Copyright": COPYRIGHT_TAG, b"Author": ARTIST_TAG}
+
+ICC_SEGMENT_DATA = 0xFFFF - 2 - len(ICC_HEADER) - 2  # Minus length, header, seq.
+# Tags that a valid profile or its color transform needs. A serial number in
+# one of them cannot be dropped, so the file is rejected instead.
+ICC_REQUIRED_TAGS = frozenset(
+    {b"A2B0", b"A2B1", b"A2B2", b"B2A0", b"B2A1", b"B2A2", b"B2D0", b"B2D1"}
+    | {b"B2D2", b"B2D3", b"D2B0", b"D2B1", b"D2B2", b"D2B3", b"bTRC", b"bXYZ"}
+    | {b"chad", b"cprt", b"desc", b"gTRC", b"gXYZ", b"gamt", b"kTRC", b"rTRC"}
+    | {b"rXYZ", b"wtpt"}
+)
+# Matched in lowercased tag data, as ASCII text tags and UTF-16BE dict keys.
+ICC_SERIAL_KEYS = (b"serial", "serial".encode("utf-16-be"))
 
 
 def jpeg_segments(data: bytes) -> list[tuple[int, int, int]]:
@@ -149,12 +165,103 @@ def _segment(marker: int, payload: bytes) -> bytes:
     return bytes([0xFF, marker]) + struct.pack(">H", len(payload) + 2) + payload
 
 
+def clean_icc_profile(profile: bytes) -> bytes:
+    """Returns the ICC profile without the tags that hold a serial number.
+
+    Display calibration tools record the monitor serial number in the meta
+    dictionary or in a private text tag such as Apple's pICS. Those tags only
+    describe the profile, so dropping them keeps the color transform. The
+    other tags keep their data byte for byte; the tag table, the size, and a
+    nonzero profile ID are recomputed. Returns the profile itself when no tag
+    holds a serial number.
+
+    Raises ValueError for a malformed profile or a serial number in a tag
+    that the transform needs.
+    """
+    if len(profile) < 132 or profile[36:40] != b"acsp":
+        raise ValueError("ICC profile is malformed")
+    (size,) = struct.unpack_from(">I", profile, 0)
+    (count,) = struct.unpack_from(">I", profile, 128)
+    table_end = 132 + 12 * count
+    if size != len(profile) or table_end > size:
+        raise ValueError("ICC profile size does not match its data")
+    kept = []
+    for index in range(count):
+        signature, offset, length = struct.unpack_from(
+            ">4sII", profile, 132 + 12 * index
+        )
+        if offset < table_end or offset + length > size:
+            raise ValueError("ICC tag runs past the end of the profile")
+        data = profile[offset : offset + length].lower()
+        # Apple's mmod tag holds the display's EDID IDs, with the serial
+        # number as a binary field after the vendor and product IDs.
+        is_serial_mmod = signature == b"mmod" and any(data[16:20])
+        if not is_serial_mmod and not any(key in data for key in ICC_SERIAL_KEYS):
+            kept.append((signature, offset, length))
+        elif signature in ICC_REQUIRED_TAGS:
+            raise ValueError(
+                f"ICC tag {signature.decode('latin-1')} holds a serial number"
+            )
+    if len(kept) == count:
+        return profile
+
+    kept_end = 132 + 12 * len(kept)
+    table = struct.pack(">I", len(kept))
+    heap = b""
+    offsets: dict[tuple[int, int], int] = {}
+    for signature, offset, length in kept:
+        if (offset, length) not in offsets:  # Entries may share their data.
+            offsets[offset, length] = kept_end + len(heap)
+            heap += profile[offset : offset + length]
+            heap += b"\x00" * (-len(heap) % 4)
+        table += struct.pack(">4sII", signature, offsets[offset, length], length)
+    cleaned = bytearray(profile[:128] + table + heap)
+    struct.pack_into(">I", cleaned, 0, len(cleaned))
+    if any(profile[84:100]):
+        # The ID is the MD5 of the profile with the flags, rendering intent,
+        # and ID itself zeroed.
+        zeroed = bytearray(cleaned)
+        zeroed[44:48] = zeroed[64:68] = bytes(4)
+        zeroed[84:100] = bytes(16)
+        cleaned[84:100] = hashlib.md5(zeroed).digest()
+    return bytes(cleaned)
+
+
+def _jpeg_icc(data: bytes, segments: list[tuple[int, int, int]]) -> bytes | None:
+    """Returns APP2 segments for the cleaned ICC profile, or None to keep them."""
+    parts = []
+    for marker, start, end in segments:
+        payload = data[start + 4 : end]
+        if marker == 0xE2 and payload.startswith(ICC_HEADER):
+            if len(payload) < len(ICC_HEADER) + 2:
+                raise ValueError("ICC segment is truncated")
+            parts.append((payload[len(ICC_HEADER)], payload[len(ICC_HEADER) + 2 :]))
+    if not parts:
+        return None
+    profile = b"".join(part for _, part in sorted(parts, key=lambda part: part[0]))
+    cleaned = clean_icc_profile(profile)
+    if cleaned is profile:
+        return None
+    chunks = [
+        cleaned[pos : pos + ICC_SEGMENT_DATA]
+        for pos in range(0, len(cleaned), ICC_SEGMENT_DATA)
+    ]
+    if len(chunks) > 255:
+        raise ValueError("ICC profile does not fit in 255 segments")
+    return b"".join(
+        _segment(0xE2, ICC_HEADER + bytes([seq, len(chunks)]) + chunk)
+        for seq, chunk in enumerate(chunks, 1)
+    )
+
+
 def _strip_jpeg(data: bytes) -> bytes:
     kept_tags: dict[int, tuple[int, int, bytes]] = {}
     out = bytearray(data[:2])
     insert_at = None
     cursor = 2
-    for marker, start, end in jpeg_segments(data):
+    segments = jpeg_segments(data)
+    icc = _jpeg_icc(data, segments)
+    for marker, start, end in segments:
         out += data[cursor:start]
         cursor = end
         payload = data[start + 4 : end]
@@ -165,9 +272,13 @@ def _strip_jpeg(data: bytes) -> bytes:
                 out += _segment(marker, payload[: JFIF_LENGTH - 2] + b"\x00\x00")
             else:
                 out += data[start:end]
-        elif (marker == 0xE2 and payload.startswith(ICC_HEADER)) or (
-            marker == 0xEE and payload.startswith(ADOBE_HEADER)
-        ):
+        elif marker == 0xE2 and payload.startswith(ICC_HEADER):
+            if icc is None:
+                out += data[start:end]
+            else:
+                out += icc  # The whole cleaned profile, at its first segment.
+                icc = b""
+        elif marker == 0xEE and payload.startswith(ADOBE_HEADER):
             out += data[start:end]
         elif is_app or marker == 0xFE:
             if insert_at is None:
@@ -222,6 +333,21 @@ def _text_chunk(keyword: bytes, text: str) -> bytes:
     return _png_chunk(b"tEXt", keyword + b"\x00" + encoded)
 
 
+def _png_icc(payload: bytes) -> bytes | None:
+    """Returns an iCCP chunk with the cleaned profile, or None to keep it."""
+    name, sep, rest = payload.partition(b"\x00")
+    if not sep or rest[:1] != b"\x00":
+        raise ValueError("iCCP chunk is malformed")
+    try:
+        profile = zlib.decompress(rest[1:])
+    except zlib.error as error:
+        raise ValueError(f"iCCP profile cannot be decompressed: {error}") from None
+    cleaned = clean_icc_profile(profile)
+    if cleaned is profile:
+        return None
+    return _png_chunk(b"iCCP", name + b"\x00\x00" + zlib.compress(cleaned, 9))
+
+
 def _strip_png(data: bytes) -> bytes:
     texts: dict[int, str] = {}
     exif_texts: dict[int, str] = {}
@@ -237,7 +363,9 @@ def _strip_png(data: bytes) -> bytes:
         if end > len(data):
             raise ValueError(f"PNG chunk at offset {pos} runs past the end")
         payload = data[pos + 8 : pos + 8 + length]
-        if kind in DROPPED_PNG_CHUNKS:
+        if kind == b"iCCP":
+            out += _png_icc(payload) or data[pos:end]
+        elif kind in DROPPED_PNG_CHUNKS:
             if insert_at is None:
                 insert_at = len(out)
             if kind in TEXT_CHUNKS:
