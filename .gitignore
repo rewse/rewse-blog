@@ -56,4 +56,7 @@ __pycache__/
 
 # Cache directories
 .cache/
+
+# Git worktrees
+.worktrees/
 .hugo_build.lock
