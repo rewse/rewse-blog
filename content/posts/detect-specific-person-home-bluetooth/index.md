@@ -171,7 +171,7 @@ MQTTからもconfidenceを確認できます。以下ではMQTTブローカー�
 
 
 ```
-tats@fox:~$ mosquitto_sub -h hass.rewse.jp -p 8883 -u sub_client -P abcd1234 -t monitor/living_room/bio --cafile /etc/ssl/certs/ISRG_Root_X1.pem
+tats@fox:~$ mosquitto_sub -h hass.rewse.jp -p 8883 -u sub_client -P YOUR_MQTT_PASSWORD -t monitor/living_room/bio --cafile /etc/ssl/certs/ISRG_Root_X1.pem
 {"id":"F8:10:00:00:00:00","confidence":"100","name":"bio","manufacturer":"Apple Inc","type":"KNOWN_MAC","retained":"true","timestamp":"Sat Jan 28 2022 14:30:36 GMT+0900 (JST)","version":"0.2.200"}
 ```
 
@@ -208,7 +208,7 @@ WantedBy=multi-user.target network.target
 
 
 ```
-tats@fox:~$ mosquitto_pub -h hass.rewse.jp -p 8883 -u pub_client -P abcd1234 -t monitor/scan/depart -r --cafile /etc/ssl/certs/ISRG_Root_X1.pem -m "$(date) TEST"
+tats@fox:~$ mosquitto_pub -h hass.rewse.jp -p 8883 -u pub_client -P YOUR_MQTT_PASSWORD -t monitor/scan/depart -r --cafile /etc/ssl/certs/ISRG_Root_X1.pem -m "$(date) TEST"
 ```
 
 
