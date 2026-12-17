@@ -31,6 +31,17 @@ updates:
           - version-update:semver-major
           - version-update:semver-minor
 
+  # uv for the build image, installed from PyPI so the cooldown applies.
+  - package-ecosystem: pip
+    directory: /docker
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 5  # zizmor: ignore[dependabot-cooldown] Dependabot counts whole days, so 5 keeps the 96-hour minimum package age
+    groups:
+      pip:
+        patterns: ["*"]
+
   - package-ecosystem: pre-commit
     directory: /
     schedule:
