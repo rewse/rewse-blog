@@ -1,4 +1,14 @@
-FROM ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
+# uv comes from PyPI, whose upload times let Dependabot apply its cooldown;
+# ghcr.io returns no publication date for the uv image.
+FROM public.ecr.aws/ubuntu/ubuntu:26.04@sha256:51c73e2050b35e6f280a3dc97094b0f511ff56ae62f1cf008e3796626555ac89 AS uv
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3-venv \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY docker/requirements.txt /tmp/requirements.txt
+RUN python3 -m venv /opt/uv \
+    && /opt/uv/bin/pip install --no-cache-dir --require-hashes --no-deps --only-binary :all: -r /tmp/requirements.txt
 
 FROM public.ecr.aws/ubuntu/ubuntu:26.04@sha256:51c73e2050b35e6f280a3dc97094b0f511ff56ae62f1cf008e3796626555ac89
 
@@ -27,5 +37,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     rav1e \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy uv from its image, pinned by digest, instead of piping an installer into sh.
-COPY --from=uv /uv /uvx /usr/local/bin/
+# Copy only the uv binaries, installed from hash-pinned wheels, so pip and the
+# venv stay out of the final image.
+COPY --from=uv /opt/uv/bin/uv /opt/uv/bin/uvx /usr/local/bin/
