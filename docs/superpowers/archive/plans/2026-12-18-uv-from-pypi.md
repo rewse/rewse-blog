@@ -8,7 +8,7 @@
 
 **Tech Stack:** Docker (Apple `container` CLI 1.7.1, `--platform linux/amd64`), Ubuntu 26.04, pip (`python3-venv`), Dependabot, OSV-Scanner
 
-**Spec:** `docs/superpowers/specs/2026-12-18-uv-from-pypi-design.md`
+**Spec:** `docs/superpowers/archive/specs/2026-12-18-uv-from-pypi-design.md`
 
 ## Global Constraints
 
