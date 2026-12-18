@@ -33,8 +33,9 @@ jobs:
       - name: Install dependencies with Aikido Safe Chain
         run: uv sync --script scripts/optimize_images.py --locked --safe-chain-skip-minimum-package-age
 
-  # OSV-Scanner finds uv lockfiles only by the name uv.lock, so name the
-  # script's lockfile and its format.
+  # Name the script's uv lockfile explicitly because its filename is nonstandard.
+  # Discover requirements.txt recursively so both PR scans work even when the
+  # file exists on only one revision.
   osv-scan:
     name: OSV-Scanner
     if: github.event_name != 'pull_request'
@@ -44,7 +45,10 @@ jobs:
       security-events: write
     uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@32d3cd482bdadfb38b186c0ad1b031902d55d932  # v2.7.1
     with:
-      scan-args: --lockfile=uv.lock:scripts/optimize_images.py.lock
+      scan-args: |-
+        --lockfile=uv.lock:scripts/optimize_images.py.lock
+        --recursive
+        ./
 
   # Fails only on vulnerabilities the PR introduces, so a PR is not blocked
   # by ones already on main.
@@ -57,4 +61,7 @@ jobs:
       security-events: write
     uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@32d3cd482bdadfb38b186c0ad1b031902d55d932  # v2.7.1
     with:
-      scan-args: --lockfile=uv.lock:scripts/optimize_images.py.lock
+      scan-args: |-
+        --lockfile=uv.lock:scripts/optimize_images.py.lock
+        --recursive
+        ./
