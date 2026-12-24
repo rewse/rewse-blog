@@ -1,6 +1,6 @@
 # uv comes from PyPI, whose upload times let Dependabot apply its cooldown;
 # ghcr.io returns no publication date for the uv image.
-FROM public.ecr.aws/ubuntu/ubuntu:26.04@sha256:51c73e2050b35e6f280a3dc97094b0f511ff56ae62f1cf008e3796626555ac89 AS uv
+FROM public.ecr.aws/ubuntu/ubuntu:26.04@sha256:7087815535cf58d44cf9cfd89b7d24d51ed4b0e267216bae24cccef765598e96 AS uv
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3-venv \
@@ -10,7 +10,7 @@ COPY docker/requirements.txt /tmp/requirements.txt
 RUN python3 -m venv /opt/uv \
     && /opt/uv/bin/pip install --no-cache-dir --require-hashes --no-deps --only-binary :all: -r /tmp/requirements.txt
 
-FROM public.ecr.aws/ubuntu/ubuntu:26.04@sha256:51c73e2050b35e6f280a3dc97094b0f511ff56ae62f1cf008e3796626555ac89
+FROM public.ecr.aws/ubuntu/ubuntu:26.04@sha256:7087815535cf58d44cf9cfd89b7d24d51ed4b0e267216bae24cccef765598e96
 
 # Amplify required packages: curl, git, openssh, bash
 # Plus: libvips for image optimization, python3 for uv
