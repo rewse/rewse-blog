@@ -86,16 +86,15 @@ hugo --gc --minify
 
 Hugo writes the generated site to `public/`. The AWS Amplify build steps and image cache are configured in `amplify.yml`.
 
-## Updating Blowfish
+## Monthly updates
 
-Review the Blowfish release notes before updating, then run:
+Blowfish, Hugo, and the build image are updated together once a month rather than after each release. Each step picks the newest release that is at least 96 hours old, so a release published in the last four days waits for the next month.
 
-```bash
-scripts/update_blowfish.sh
-hugo --gc --minify
-```
-
-The script updates the submodule to the latest tag. If upstream changed any overridden layouts, it displays the diffs and offers merge options. After it finishes, review the changes to the submodule and `layouts/`.
+1. Start the Dependabot checks for the build image. Under Insights > Dependency graph > Dependabot, open **Recent update jobs** for `Dockerfile` and for `docker/requirements.txt`, and click **Check for updates** on each. Dependabot also checks these on the first of each month, so a skipped month is picked up on the next run.
+2. Update Blowfish. Read the release notes of every version between the current one and the target, then run `scripts/update_blowfish.sh`. If upstream changed any overridden layouts, the script shows the diffs and offers merge options; review the submodule and `layouts/` afterward. Without an argument, the script measures a release's age from its GitHub release date; pass a tag to choose a version yourself.
+3. Update Hugo with `scripts/update_hugo.sh`. It picks a version within the range that the new Blowfish declares in `themes/blowfish/config.toml`, with no upper limit when Blowfish declares only a minimum, and writes `HUGO_VERSION` and `HUGO_SHA256` in `amplify.yml` and the Hugo range in this README. It never moves Hugo to an older version; pass a version to choose one yourself, and the script warns when it is outside the range.
+4. Build the site with `scripts/run_pinned_hugo.sh --gc --minify`, and open one pull request for the Blowfish and Hugo changes. The script downloads the macOS package of the Hugo version pinned in `amplify.yml`, verifies it against the release's checksums, and runs it, so the build uses the same version as Amplify rather than the `hugo` on your `PATH`. It runs only on macOS.
+5. Merge the Dependabot pull requests for the build image. Then build the image, push it under a new tag, and point Amplify's `_CUSTOM_IMAGE` at that tag. Merging the pull request alone does not change the image that Amplify uses.
 
 ## License
 

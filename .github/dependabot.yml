@@ -14,10 +14,13 @@ updates:
       github-actions:
         patterns: ["*"]
 
+  # The build image is rebuilt in the monthly update, which first runs this
+  # entry and the pip entry by hand ("Check for updates"); the monthly schedule
+  # only covers a month when that step is skipped.
   - package-ecosystem: docker
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     cooldown:
       default-days: 5  # zizmor: ignore[dependabot-cooldown] Dependabot counts whole days, so 5 keeps the 96-hour minimum package age
     groups:
@@ -35,7 +38,7 @@ updates:
   - package-ecosystem: pip
     directory: /docker
     schedule:
-      interval: weekly
+      interval: monthly
     cooldown:
       default-days: 5  # zizmor: ignore[dependabot-cooldown] Dependabot counts whole days, so 5 keeps the 96-hour minimum package age
     groups:
