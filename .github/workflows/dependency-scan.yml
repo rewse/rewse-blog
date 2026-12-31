@@ -28,10 +28,41 @@ jobs:
         uses: astral-sh/setup-uv@v10.4.2
 
       - name: Setup Aikido Safe Chain
-        uses: rewse/actions/setup-safe-chain@v2.3.5
+        uses: rewse/actions/setup-safe-chain@v2.3.6
 
       - name: Install dependencies with Aikido Safe Chain
         run: uv sync --script scripts/optimize_images.py --locked --safe-chain-skip-minimum-package-age
+
+  # osv-scanner writes results for the lockfiles it could read even when a
+  # --lockfile path fails, and the reusable workflows below treat any results
+  # file as a completed scan. Check separately that OSV can read the script's
+  # lockfile, so a parse failure turns this check red instead of silently
+  # dropping the lockfile from the scan.
+  # https://github.com/google/osv-scanner-action/issues/161
+  osv-lockfile:
+    name: OSV-Scanner lockfile check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      # Exits 1 when it finds vulnerabilities; the osv-scan jobs report those.
+      - name: List the packages in the script's lockfile
+        uses: google/osv-scanner-action/osv-scanner-action@v2.8.1
+        continue-on-error: true
+        with:
+          scan-args: |-
+            --format=json
+            --output-file=osv-lockfile.json
+            --all-packages
+            --lockfile=uv.lock:scripts/optimize_images.py.lock
+
+      - name: Check that the lockfile was read
+        run: >-
+          jq -e '[.results[] | select(.source.path | endswith("/scripts/optimize_images.py.lock"))
+          | .packages | length] | add > 0' osv-lockfile.json
 
   # Name the script's uv lockfile explicitly because its filename is nonstandard.
   # Discover requirements.txt recursively so both PR scans work even when the
@@ -43,7 +74,7 @@ jobs:
       actions: read
       contents: read
       security-events: write
-    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@a2b667c3c1f146327c5e3ec33cc24173895ae77e  # v2.8.0
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@b063649de1d90608953d3544d68935524358a428  # v2.8.1
     with:
       scan-args: |-
         --lockfile=uv.lock:scripts/optimize_images.py.lock
@@ -59,7 +90,7 @@ jobs:
       actions: read
       contents: read
       security-events: write
-    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@a2b667c3c1f146327c5e3ec33cc24173895ae77e  # v2.8.0
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@b063649de1d90608953d3544d68935524358a428  # v2.8.1
     with:
       scan-args: |-
         --lockfile=uv.lock:scripts/optimize_images.py.lock
