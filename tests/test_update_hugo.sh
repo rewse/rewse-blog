@@ -52,18 +52,17 @@ write_releases() {
 EOF
 }
 
-# Creates a site skeleton at $1 pinned to Hugo 0.171.0.
+# Creates a site skeleton at $1 pinned to Hugo 0.171.0. $2 is the theme's
+# Hugo max (default 0.172.0); an empty value leaves max out.
 make_site() {
-  local site=$1
+  local site=$1 max=${2-0.172.0}
   mkdir -p "$site/scripts" "$site/themes/blowfish"
   cp "$SCRIPT" "$site/scripts/update_hugo.sh"
-  cat > "$site/themes/blowfish/config.toml" <<'EOF'
-[module]
-[module.hugoVersion]
-extended = true
-min = "0.168.0"
-max = "0.172.0"
-EOF
+  printf '[module]\n[module.hugoVersion]\nextended = true\nmin = "0.168.0"\n' \
+    > "$site/themes/blowfish/config.toml"
+  if [[ -n "$max" ]]; then
+    printf 'max = "%s"\n' "$max" >> "$site/themes/blowfish/config.toml"
+  fi
   cat > "$site/amplify.yml" <<'EOF'
 env:
   variables:
@@ -162,5 +161,20 @@ if "$MISSING/scripts/update_hugo.sh" 0.171.0 >/dev/null 2>&1; then
   fail 'Update succeeded without a linux-amd64 checksum'
 fi
 cmp -s "$MISSING/amplify.yml" "$TMP_DIR/amplify.missing" || fail 'amplify.yml changed after a checksum failure'
+
+# A config without max has no upper bound.
+write_releases "$OLD_DATE"
+MINONLY="$TMP_DIR/minonly"
+make_site "$MINONLY" ""
+OUTPUT=$("$MINONLY/scripts/update_hugo.sh")
+[[ "$OUTPUT" == *"Blowfish supports Hugo 0.168.0 or later"* ]] || fail "Unexpected range:" "$OUTPUT"
+expect_line "$MINONLY/amplify.yml" "    HUGO_VERSION: 0.173.0"
+expect_line "$MINONLY/amplify.yml" "    HUGO_SHA256: $HASH_1730"
+expect_line "$MINONLY/README.md" "- Hugo 0.168.0 or later"
+
+# Going back to a bounded range rewrites the "or later" form.
+printf 'max = "0.173.0"\n' >> "$MINONLY/themes/blowfish/config.toml"
+"$MINONLY/scripts/update_hugo.sh" >/dev/null
+expect_line "$MINONLY/README.md" "- Hugo 0.168.0 to 0.173.0"
 
 printf 'PASS: Hugo selection, checksum, and file updates work\n'

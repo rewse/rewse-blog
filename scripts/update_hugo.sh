@@ -34,7 +34,8 @@ amplify_value() {
 }
 
 # Prints the newest stable release in [$1, $2] published at least
-# MIN_AGE_SECONDS ago, or nothing when there is none.
+# MIN_AGE_SECONDS ago, or nothing when there is none. An empty $2 means no
+# upper bound.
 select_version() {
   local min=$1 max=$2 cutoff
   cutoff=$(( $(date +%s) - MIN_AGE_SECONDS ))
@@ -45,18 +46,21 @@ select_version() {
         | select((.draft | not) and (.prerelease | not))
         | select(.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))
         | select((.published_at | fromdateiso8601) <= $cutoff)
-        | select((.tag_name | parts) >= ($min | parts) and (.tag_name | parts) <= ($max | parts))
+        | select((.tag_name | parts) >= ($min | parts))
+        | select($max == "" or (.tag_name | parts) <= ($max | parts))
       ]
       | sort_by(.tag_name | parts)
       | last
       | if . == null then empty else .tag_name | ltrimstr("v") end'
 }
 
-# Prints 0 when version $1 lies in [$2, $3], 1 otherwise.
+# Prints 0 when version $1 lies in [$2, $3], 1 otherwise. An empty $3 means
+# no upper bound.
 in_range() {
   jq -n -r --arg v "$1" --arg min "$2" --arg max "$3" '
     def parts: split(".") | map(tonumber);
-    if ($v | parts) >= ($min | parts) and ($v | parts) <= ($max | parts) then 0 else 1 end'
+    if ($v | parts) >= ($min | parts) and ($max == "" or ($v | parts) <= ($max | parts))
+    then 0 else 1 end'
 }
 
 # Prints 0 when version $1 is newer than version $2, 1 otherwise.
@@ -100,12 +104,23 @@ write_amplify() {
   rm -f "$tmp"
 }
 
+# Prints the theme's Hugo range for messages and README.md. Blowfish may
+# declare only a minimum.
+range_text() {
+  if [[ -n "$2" ]]; then
+    echo "$1 to $2"
+  else
+    echo "$1 or later"
+  fi
+}
+
 sync_readme_range() {
-  edit_file "$README_FILE" "s/^- Hugo [0-9.]+ to [0-9.]+\$/- Hugo $1 to $2/"
+  edit_file "$README_FILE" \
+    "s/^- Hugo [0-9.]+( to [0-9.]+| or later)\$/- Hugo $(range_text "$1" "$2")/"
 }
 
 main() {
-  local min max current target sha
+  local min max range current target sha
 
   if (( $# > 1 )); then
     echo "Usage: $0 [version]" >&2
@@ -116,8 +131,9 @@ main() {
     "Run 'git submodule update --init themes/blowfish' first."
   min=$(theme_hugo_bound min)
   max=$(theme_hugo_bound max)
-  [[ -n "$min" && -n "$max" ]] || die "No [module.hugoVersion] range in $THEME_CONFIG"
-  echo "Blowfish supports Hugo $min to $max"
+  [[ -n "$min" ]] || die "No [module.hugoVersion] min in $THEME_CONFIG"
+  range=$(range_text "$min" "$max")
+  echo "Blowfish supports Hugo $range"
 
   current=$(amplify_value HUGO_VERSION)
   [[ -n "$current" ]] || die "HUGO_VERSION not found in $AMPLIFY_FILE"
@@ -126,13 +142,13 @@ main() {
   if (( $# == 1 )); then
     target=${1#v}
     if [[ $(in_range "$target" "$min" "$max") != 0 ]]; then
-      echo "Warning: Hugo $target is outside the Blowfish range $min to $max." >&2
+      echo "Warning: Hugo $target is outside the Blowfish range $range." >&2
     fi
   else
     target=$(select_version "$min" "$max")
     if [[ -z "$target" ]]; then
       sync_readme_range "$min" "$max"
-      echo "No Hugo release in $min to $max is at least 96 hours old."
+      echo "No Hugo release in $range is at least 96 hours old."
       exit 0
     fi
     if [[ $(is_newer "$current" "$target") == 0 ]]; then
