@@ -20,6 +20,9 @@ Blowfish は新版が出るたびに、公開から4日（96時間）待って�
 - Hugo は更新後の Blowfish が `[module.hugoVersion]` で宣言する範囲の中から選ぶ。
 - Dependabot の `monthly` は毎月1日に動くだけなので、作業日が月の後半だと最大で2カ月近く遅れる。
 - Dependabot の手動実行は GitHub の画面（Insights、Dependency graph、Dependabot、各エコシステムの Recent update jobs、Check for updates）でしかできない。手動実行でもクールダウンは効く。
+- Blowfish はタグを古いコミットに打つことがあり、コミット日時はリリースの公開日時と一致しない（v2.41.0 はコミットが 2023-09-12、公開が 2023-09-28）。公開から96時間は GitHub Releases の `published_at` で測る。
+- Blowfish は v3.16.0 から `[module.hugoVersion]` に `max` を書かず、`min` だけを宣言する。`max` がないときは上限なしとして扱う。
+- 手元の `hugo` は Homebrew の版で、`amplify.yml` に固定した版とは限らない。月例作業のビルド確認は、固定した版の Hugo で行う。
 
 ## 検討した方法
 
@@ -35,15 +38,15 @@ layouts の確認とイメージの切り替えはどの方法でも手元に残
 
 1. 定期タスク：個人のタスク管理に毎月の定期タスクを置く（リポジトリ外）。
 2. Dependabot：docker と pip の `schedule.interval` を `weekly` から `monthly` に変える。作業日の最初に両方の「Check for updates」を押して PR を最新にする。monthly の定期実行は、押し忘れたときの保険として残す。
-3. Blowfish：`scripts/update_blowfish.sh` が引数なしで選ぶタグを、「公開から96時間たったリリースタグのうち最新」に変える。飛ばした版のリリースノートはすべて確認する。
-4. Hugo：新しい `scripts/update_hugo.sh` が、Blowfish の対応範囲内で公開から96時間たった最新版を選び、その版の checksums ファイルから `hugo_<version>_linux-amd64.tar.gz` の SHA-256 を取得して、`amplify.yml` の `HUGO_VERSION` と `HUGO_SHA256` を書き換える。README の Hugo 対応範囲の記載も更新する。
-5. Blowfish と Hugo の更新は1本の PR にまとめる。
-6. Dependabot の docker、pip の PR をマージし、イメージをビルドして push し、Amplify の `_CUSTOM_IMAGE` を新しいタグに切り替える。
-7. README の「Updating Blowfish」を月例作業の手順に書き換え、AGENTS.md の Blowfish、Hugo、イメージの記述をこの方針に合わせる。
+3. Blowfish：`scripts/update_blowfish.sh` が引数なしで選ぶタグを、「GitHub Releases で公開から96時間たったリリース（draft とプレリリースを除く）のうち最新」に変える。飛ばした版のリリースノートはすべて確認する。
+4. Hugo：新しい `scripts/update_hugo.sh` が、Blowfish の対応範囲内（`max` がなければ `min` 以上すべて）で公開から96時間たった最新版を選び、その版の checksums ファイルから `hugo_<version>_linux-amd64.tar.gz` の SHA-256 を取得して、`amplify.yml` の `HUGO_VERSION` と `HUGO_SHA256` を書き換える。README の Hugo 対応範囲の記載も更新する（`max` がなければ「<min> or later」）。
+5. ビルド確認：新しい `scripts/run_pinned_hugo.sh` が、`amplify.yml` の `HUGO_VERSION` に合う macOS 用 pkg（`hugo_<version>_darwin-universal.pkg`）を一時ディレクトリに取得し、checksums ファイルで検証して展開し、その hugo に引数を渡して実行する。月例作業では `scripts/run_pinned_hugo.sh --gc --minify` でビルドを確かめる。
+6. Blowfish と Hugo の更新は1本の PR にまとめる。
+7. Dependabot の docker、pip の PR をマージし、イメージをビルドして push し、Amplify の `_CUSTOM_IMAGE` を新しいタグに切り替える。
+8. README の「Updating Blowfish」を月例作業の手順に書き換え、AGENTS.md の Blowfish、Hugo、イメージの記述をこの方針に合わせる。
 
 ## 実装者に任せること
 
-- タグや Hugo リリースの公開時刻の取り方（`git for-each-ref` の作成日時、GitHub Releases の `published_at` など）。リリースノートの確認と合わせるなら GitHub Releases の日時が自然だが、判断は任せる。
 - `scripts/update_hugo.sh` の引数（版の明示指定など）と、範囲内に96時間たった版がないときの振る舞い。
 - 既存の `tests/test_update_blowfish.sh` に倣ったテストの追加。
 - 「Check for updates」ボタンの場所は記憶に基づくため、実装時に画面で確かめて README に書く。
