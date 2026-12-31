@@ -6,6 +6,7 @@ workflows:
     '.github/workflows/dependency-scan.yml':
         - 'actions/checkout@v7.0.1'
         - 'astral-sh/setup-uv@v10.4.2'
+        - 'google/osv-scanner-action@v2.8.1'
         - 'rewse/actions@v2.3.6'
     '.github/workflows/gitleaks.yml':
         - 'actions/checkout@v7.0.1'
@@ -37,6 +38,11 @@ dependencies:
         commit: 'sha1-e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e'
         owner_id: 90395851
         repo_id: 242854909
+    'google/osv-scanner-action@v2.8.1':
+        ref: 'v2.8.1'
+        commit: 'sha1-b063649de1d90608953d3544d68935524358a428'
+        owner_id: 1342004
+        repo_id: 736073144
     'pullfrog/pullfrog@4aeccc0c8870c753276f7abe6a646b3cec818780':
         ref: 'v0.1.193'
         commit: 'sha1-4aeccc0c8870c753276f7abe6a646b3cec818780'
