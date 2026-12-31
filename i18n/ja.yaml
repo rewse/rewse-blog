@@ -52,7 +52,7 @@ error:
 footer:
   dark_appearance: "Switch to dark appearance"
   light_appearance: "Switch to light appearance"
-  powered_by: 'Powered by {{ .Hugo }}, {{ .Theme }} & <a class="hover:underline hover:decoration-primary-400 hover:text-primary-500" href="https://aws.amazon.com/jp/amplify/" target="_blank" rel="noopener noreferrer">AWS Amplify</a>'
+  powered_by: 'Powered by {{ .Hugo }}, {{ .Theme }} & <a class="hover:underline hover:decoration-primary-400 hover:text-primary-500" href="https://aws.amazon.com/jp/amplify/" target="_blank" rel="noopener noreferrer" data-new-tab-note="新しいタブで開きます">AWS Amplify</a>'
 
 list:
   externalurl_title: "Link to external site"

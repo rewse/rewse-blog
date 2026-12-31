@@ -20,7 +20,7 @@
   {{- $imgClass := printf "my-0 rounded-md%s%s" (cond $nozoom " nozoom" "") (cond (ne $class "") (printf " %s" $class) "") -}}
 
   <figure{{ with $figureClass }} class="{{ . }}"{{ end }}>
-  {{- with $href }}<a href="{{ . }}" {{ with $target }}target="{{ . }}"{{ end }} class="inline-block">{{ end -}}
+  {{- with $href }}<a href="{{ . }}" {{ with $target }}target="{{ . }}"{{ end }}{{ if and $altText (eq $target "_blank") }} data-new-tab-note="{{ i18n "article.opens_new_tab" }}"{{ end }} class="inline-block">{{ end -}}
 
   {{- if findRE "^https?" $url.Scheme -}}
     {{/* Remote image */}}
