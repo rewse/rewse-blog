@@ -28,8 +28,9 @@ theme_hugo_bound() {
   ' "$THEME_CONFIG"
 }
 
-current_version() {
-  awk '$1 == "HUGO_VERSION:" { print $2; exit }' "$AMPLIFY_FILE"
+# Prints the value of key $1 (HUGO_VERSION or HUGO_SHA256) in amplify.yml.
+amplify_value() {
+  awk -v key="$1:" '$1 == key && !found { print $2; found = 1 }' "$AMPLIFY_FILE"
 }
 
 # Prints the newest stable release in [$1, $2] published at least
@@ -82,6 +83,23 @@ edit_file() {
   rm -f "$tmp"
 }
 
+# Writes version $1 and checksum $2 to amplify.yml, and fails without editing
+# it unless each key appears exactly once with the new value.
+write_amplify() {
+  local version=$1 sha=$2 tmp
+  tmp=$(mktemp "$AMPLIFY_FILE.XXXXXX")
+  sed -E "s/^([[:space:]]*HUGO_VERSION:).*/\\1 $version/; s/^([[:space:]]*HUGO_SHA256:).*/\\1 $sha/" \
+    "$AMPLIFY_FILE" > "$tmp"
+  if [[ $(grep -cE "^[[:space:]]*HUGO_VERSION: $version\$" "$tmp") != 1 ]] ||
+      [[ $(grep -cE "^[[:space:]]*HUGO_SHA256: $sha\$" "$tmp") != 1 ]]; then
+    rm -f "$tmp"
+    die "amplify.yml must contain exactly one HUGO_VERSION and one HUGO_SHA256 line"
+  fi
+  # Copy back instead of moving so the file keeps its permissions.
+  cat "$tmp" > "$AMPLIFY_FILE"
+  rm -f "$tmp"
+}
+
 sync_readme_range() {
   edit_file "$README_FILE" "s/^- Hugo [0-9.]+ to [0-9.]+\$/- Hugo $1 to $2/"
 }
@@ -101,7 +119,7 @@ main() {
   [[ -n "$min" && -n "$max" ]] || die "No [module.hugoVersion] range in $THEME_CONFIG"
   echo "Blowfish supports Hugo $min to $max"
 
-  current=$(current_version)
+  current=$(amplify_value HUGO_VERSION)
   [[ -n "$current" ]] || die "HUGO_VERSION not found in $AMPLIFY_FILE"
   echo "Current Hugo version: $current"
 
@@ -125,18 +143,17 @@ main() {
   fi
   echo "Target Hugo version: $target"
 
-  if [[ "$target" == "$current" ]]; then
+  sha=$(linux_checksum "$target") || die "Could not download the checksums for Hugo $target"
+  [[ "$sha" =~ ^[0-9a-f]{64}$ ]] ||
+    die "No SHA-256 for hugo_${target}_linux-amd64.tar.gz in the checksums file"
+
+  if [[ "$target" == "$current" && "$sha" == "$(amplify_value HUGO_SHA256)" ]]; then
     sync_readme_range "$min" "$max"
     echo "Already up to date."
     exit 0
   fi
 
-  sha=$(linux_checksum "$target") || die "Could not download the checksums for Hugo $target"
-  [[ "$sha" =~ ^[0-9a-f]{64}$ ]] ||
-    die "No SHA-256 for hugo_${target}_linux-amd64.tar.gz in the checksums file"
-
-  edit_file "$AMPLIFY_FILE" \
-    "s/^([[:space:]]*HUGO_VERSION:).*/\\1 $target/; s/^([[:space:]]*HUGO_SHA256:).*/\\1 $sha/"
+  write_amplify "$target" "$sha"
   sync_readme_range "$min" "$max"
   echo "Updated amplify.yml and README.md. Run 'hugo --gc --minify' to check the build."
 }

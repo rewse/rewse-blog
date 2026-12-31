@@ -104,6 +104,24 @@ OUTPUT=$("$SITE/scripts/update_hugo.sh")
 [[ "$OUTPUT" == *"Already up to date."* ]] || fail "Expected up to date:" "$OUTPUT"
 cmp -s "$SITE/amplify.yml" "$TMP_DIR/amplify.before" || fail 'amplify.yml changed on a no-op run'
 
+# Same version with a wrong checksum: the checksum is repaired.
+STALE="$TMP_DIR/stale"
+make_site "$STALE"
+sed -i.bak 's/HUGO_VERSION: 0.171.0/HUGO_VERSION: 0.171.1/' "$STALE/amplify.yml"
+OUTPUT=$("$STALE/scripts/update_hugo.sh")
+[[ "$OUTPUT" != *"Already up to date."* ]] || fail "Stale checksum reported as up to date:" "$OUTPUT"
+expect_line "$STALE/amplify.yml" "    HUGO_SHA256: $HASH_1711"
+
+# amplify.yml without a HUGO_SHA256 line must fail without edits.
+NOSHA="$TMP_DIR/nosha"
+make_site "$NOSHA"
+sed -i.bak '/HUGO_SHA256/d' "$NOSHA/amplify.yml"
+cp "$NOSHA/amplify.yml" "$TMP_DIR/amplify.nosha"
+if "$NOSHA/scripts/update_hugo.sh" >/dev/null 2>&1; then
+  fail 'Update succeeded without a HUGO_SHA256 line'
+fi
+cmp -s "$NOSHA/amplify.yml" "$TMP_DIR/amplify.nosha" || fail 'amplify.yml changed without a HUGO_SHA256 line'
+
 # No release in range is old enough: keep the version and exit 0.
 write_releases "$NOW_DATE"
 YOUNG="$TMP_DIR/young"
