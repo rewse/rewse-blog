@@ -8,7 +8,7 @@
 
 **Tech Stack:** Bash、git、gh、jq、pkgutil、shasum、Dependabot
 
-**Spec:** `docs/superpowers/specs/2026-12-31-monthly-dependency-updates-design.md`
+**Spec:** `docs/superpowers/archive/specs/2026-12-31-monthly-dependency-updates-design.md`
 
 ## Global Constraints
 
