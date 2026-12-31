@@ -6,6 +6,10 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 THEME_DIR="$REPO_ROOT/themes/blowfish"
 LAYOUTS_DIR="$REPO_ROOT/layouts"
 
+# Releases younger than this are skipped unless named explicitly, so that a
+# broken release has time to be reported or withdrawn before it is adopted.
+MIN_AGE_SECONDS=$((96 * 60 * 60))
+
 CHANGED_FILES=()
 CHANGE_TYPES=()
 
@@ -32,10 +36,16 @@ check_theme_repo() {
   fi
 }
 
-# Prints the highest release tag, ignoring pre-releases such as v3.0.0-beta.1.
+# Prints the highest release tag at least MIN_AGE_SECONDS old, ignoring
+# pre-releases such as v3.0.0-beta.1. Blowfish uses lightweight tags, so a
+# tag's creation date is the date of its commit.
 latest_version_tag() {
-  theme_git tag --list 'v[0-9]*' --sort=-v:refname |
-    awk '/^v[0-9]+(\.[0-9]+)*$/ && !found { print; found = 1 }'
+  local cutoff
+  cutoff=$(( $(date +%s) - MIN_AGE_SECONDS ))
+  theme_git for-each-ref --sort=-v:refname \
+    --format='%(refname:short) %(creatordate:unix)' 'refs/tags/v[0-9]*' |
+    awk -v cutoff="$cutoff" '
+      $1 ~ /^v[0-9]+(\.[0-9]+)*$/ && $2 <= cutoff && !found { print $1; found = 1 }'
 }
 
 # Prints the commit for a ref, preferring tags and then the remote-tracking

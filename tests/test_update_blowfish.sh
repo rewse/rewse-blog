@@ -17,6 +17,9 @@ fail() {
 }
 
 mkdir -p "$UPSTREAM_DIR/layouts"
+# Lightweight tags take their commit's date, so old commits make old releases.
+export GIT_AUTHOR_DATE='2020-01-01T00:00:00Z'
+export GIT_COMMITTER_DATE='2020-01-01T00:00:00Z'
 git -C "$UPSTREAM_DIR" init --initial-branch=main --quiet
 git -C "$UPSTREAM_DIR" config user.email "test@example.com"
 git -C "$UPSTREAM_DIR" config user.name "Test User"
@@ -45,6 +48,15 @@ git -C "$UPSTREAM_DIR" tag "$TARGET_REF"
 # A pre-release tag must never be chosen as the latest version.
 git -C "$UPSTREAM_DIR" tag v9.0.0-beta.1
 TARGET_COMMIT=$(git -C "$UPSTREAM_DIR" rev-parse "$TARGET_REF")
+
+# A release younger than 96 hours must not be chosen by default.
+unset GIT_AUTHOR_DATE GIT_COMMITTER_DATE
+printf 'young release\n' > "$UPSTREAM_DIR/young.txt"
+git -C "$UPSTREAM_DIR" add young.txt
+git -C "$UPSTREAM_DIR" commit --quiet -m "Young release"
+git -C "$UPSTREAM_DIR" tag v3.7.0
+YOUNG_COMMIT=$(git -C "$UPSTREAM_DIR" rev-parse v3.7.0)
+AGED_COMMIT=$(git -C "$UPSTREAM_DIR" rev-parse v3.6.0)
 
 git clone --bare --quiet "$UPSTREAM_DIR" "$REMOTE_DIR"
 mkdir -p "$SITE_DIR/layouts" "$SITE_DIR/scripts" "$SITE_DIR/themes"
@@ -120,6 +132,31 @@ fi
 
 if [[ $(cat "$SITE_DIR/layouts/index.xml") != '<rss>custom</rss>' ]]; then
   fail 'Skipped layout was modified'
+fi
+
+# Without a target, the newest tag at least 96 hours old is chosen.
+AGED_DIR="$TMP_DIR/aged"
+mkdir -p "$AGED_DIR/layouts" "$AGED_DIR/scripts" "$AGED_DIR/themes"
+cp "$SCRIPT" "$AGED_DIR/scripts/update_blowfish.sh"
+git clone --quiet "$REMOTE_DIR" "$AGED_DIR/themes/blowfish"
+git -C "$AGED_DIR/themes/blowfish" checkout --quiet v2.0.0
+AGED_OUTPUT=$("$AGED_DIR/scripts/update_blowfish.sh" </dev/null)
+if [[ $(git -C "$AGED_DIR/themes/blowfish" rev-parse HEAD) != "$AGED_COMMIT" ]] || \
+    [[ "$AGED_OUTPUT" != *"Target Blowfish version: v3.6.0"* ]]; then
+  printf 'Expected default update to choose v3.6.0 over the young v3.7.0\n' >&2
+  printf '%s\n' "$AGED_OUTPUT" >&2
+  exit 1
+fi
+
+# An explicit target is used even when it is younger than 96 hours.
+EXPLICIT_DIR="$TMP_DIR/explicit"
+mkdir -p "$EXPLICIT_DIR/layouts" "$EXPLICIT_DIR/scripts" "$EXPLICIT_DIR/themes"
+cp "$SCRIPT" "$EXPLICIT_DIR/scripts/update_blowfish.sh"
+git clone --quiet "$REMOTE_DIR" "$EXPLICIT_DIR/themes/blowfish"
+git -C "$EXPLICIT_DIR/themes/blowfish" checkout --quiet v2.0.0
+"$EXPLICIT_DIR/scripts/update_blowfish.sh" v3.7.0 </dev/null >/dev/null
+if [[ $(git -C "$EXPLICIT_DIR/themes/blowfish" rev-parse HEAD) != "$YOUNG_COMMIT" ]]; then
+  fail 'Explicit young target was not checked out'
 fi
 
 # A dirty theme work tree must stop the update before checkout.
