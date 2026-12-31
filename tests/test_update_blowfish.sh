@@ -17,9 +17,33 @@ fail() {
 }
 
 mkdir -p "$UPSTREAM_DIR/layouts"
-# Lightweight tags take their commit's date, so old commits make old releases.
+# Every commit is old, so only the release dates from the fake gh below can
+# make a release young.
 export GIT_AUTHOR_DATE='2020-01-01T00:00:00Z'
 export GIT_COMMITTER_DATE='2020-01-01T00:00:00Z'
+
+# A fake gh on PATH serves the GitHub releases from FAKE_GH_DIR.
+FAKE_GH_DIR="$TMP_DIR/gh"
+mkdir -p "$FAKE_GH_DIR/bin"
+cat > "$FAKE_GH_DIR/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "$1" == api ]] || exit 64
+cat "$FAKE_GH_DIR/releases.json"
+EOF
+chmod +x "$FAKE_GH_DIR/bin/gh"
+export FAKE_GH_DIR
+export PATH="$FAKE_GH_DIR/bin:$PATH"
+NOW_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+cat > "$FAKE_GH_DIR/releases.json" <<EOF
+[
+  {"tag_name": "v9.0.0-beta.1", "published_at": "2020-01-01T00:00:00Z", "draft": false, "prerelease": true},
+  {"tag_name": "v3.8.0", "published_at": "2020-01-01T00:00:00Z", "draft": true, "prerelease": false},
+  {"tag_name": "v3.7.0", "published_at": "$NOW_DATE", "draft": false, "prerelease": false},
+  {"tag_name": "v3.6.0", "published_at": "2020-01-01T00:00:00Z", "draft": false, "prerelease": false},
+  {"tag_name": "v2.0.0", "published_at": "2020-01-01T00:00:00Z", "draft": false, "prerelease": false}
+]
+EOF
 git -C "$UPSTREAM_DIR" init --initial-branch=main --quiet
 git -C "$UPSTREAM_DIR" config user.email "test@example.com"
 git -C "$UPSTREAM_DIR" config user.name "Test User"
@@ -49,8 +73,8 @@ git -C "$UPSTREAM_DIR" tag "$TARGET_REF"
 git -C "$UPSTREAM_DIR" tag v9.0.0-beta.1
 TARGET_COMMIT=$(git -C "$UPSTREAM_DIR" rev-parse "$TARGET_REF")
 
-# A release younger than 96 hours must not be chosen by default.
-unset GIT_AUTHOR_DATE GIT_COMMITTER_DATE
+# A release younger than 96 hours must not be chosen by default, even though
+# its tagged commit is old.
 printf 'young release\n' > "$UPSTREAM_DIR/young.txt"
 git -C "$UPSTREAM_DIR" add young.txt
 git -C "$UPSTREAM_DIR" commit --quiet -m "Young release"

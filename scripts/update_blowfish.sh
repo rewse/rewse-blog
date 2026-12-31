@@ -5,6 +5,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 THEME_DIR="$REPO_ROOT/themes/blowfish"
 LAYOUTS_DIR="$REPO_ROOT/layouts"
+BLOWFISH_REPO="nunocoracao/blowfish"
 
 # Releases younger than this are skipped unless named explicitly, so that a
 # broken release has time to be reported or withdrawn before it is adopted.
@@ -36,16 +37,23 @@ check_theme_repo() {
   fi
 }
 
-# Prints the highest release tag at least MIN_AGE_SECONDS old, ignoring
-# pre-releases such as v3.0.0-beta.1. Blowfish uses lightweight tags, so a
-# tag's creation date is the date of its commit.
+# Prints the highest release tag published at least MIN_AGE_SECONDS ago,
+# ignoring drafts and pre-releases. The age comes from the GitHub release
+# date, because a tag can be pushed long after the commit it points to.
 latest_version_tag() {
   local cutoff
   cutoff=$(( $(date +%s) - MIN_AGE_SECONDS ))
-  theme_git for-each-ref --sort=-v:refname \
-    --format='%(refname:short) %(creatordate:unix)' 'refs/tags/v[0-9]*' |
-    awk -v cutoff="$cutoff" '
-      $1 ~ /^v[0-9]+(\.[0-9]+)*$/ && $2 <= cutoff && !found { print $1; found = 1 }'
+  gh api "repos/$BLOWFISH_REPO/releases?per_page=100" |
+    jq -r --argjson cutoff "$cutoff" '
+      def parts: ltrimstr("v") | split(".") | map(tonumber);
+      [ .[]
+        | select((.draft | not) and (.prerelease | not))
+        | select(.tag_name | test("^v[0-9]+(\\.[0-9]+)*$"))
+        | select((.published_at | fromdateiso8601) <= $cutoff)
+      ]
+      | sort_by(.tag_name | parts)
+      | last
+      | if . == null then empty else .tag_name end'
 }
 
 # Prints the commit for a ref, preferring tags and then the remote-tracking
@@ -175,7 +183,7 @@ main() {
     TARGET_REF=$1
     target_explicit=true
   else
-    TARGET_REF=$(latest_version_tag)
+    TARGET_REF=$(latest_version_tag) || die "Could not list the Blowfish releases on GitHub."
   fi
 
   if [[ -z "$TARGET_REF" ]] || ! TARGET_COMMIT=$(resolve_commit "$TARGET_REF"); then
