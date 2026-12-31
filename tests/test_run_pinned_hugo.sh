@@ -46,7 +46,12 @@ fi
 HUGO
 chmod +x "$3/Payload/hugo"
 EOF
-chmod +x "$FAKE_DIR/bin/gh" "$FAKE_DIR/bin/pkgutil"
+# The runner is macOS-only; report Darwin so the test also runs on Linux.
+cat > "$FAKE_DIR/bin/uname" <<'EOF'
+#!/usr/bin/env bash
+echo Darwin
+EOF
+chmod +x "$FAKE_DIR/bin/gh" "$FAKE_DIR/bin/pkgutil" "$FAKE_DIR/bin/uname"
 export PATH="$FAKE_DIR/bin:$PATH"
 
 printf 'fake pkg\n' > "$FAKE_DIR/pkg"
