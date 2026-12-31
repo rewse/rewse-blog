@@ -7,7 +7,7 @@ This repository contains the source for [blog.rewse.jp](https://blog.rewse.jp/).
 Regular development requires the following tools:
 
 - Git
-- Hugo 0.168.0 to 0.171.0
+- Hugo 0.170.0 to 0.173.0
 
 To add or modify images, also install [uv](https://docs.astral.sh/uv/) and a build of libvips with AVIF support.
 
