@@ -16,7 +16,7 @@ Hugo publishes original images as they are, so remove their metadata with `uv ru
 - Run `hugo` after changes that can affect rendering or configuration.
 - Update Blowfish, Hugo, and the build image together once a month, not after each release, following "Monthly updates" in `README.md`.
 - The Blowfish theme is a Git submodule. Before updating it, review the release notes of every version it skips; afterward, compare files under `layouts/` with their theme counterparts and run `hugo`.
-- Update Hugo with `scripts/update_hugo.sh`, which keeps it within the range in `themes/blowfish/config.toml` and writes `HUGO_VERSION`, `HUGO_SHA256`, and the range in `README.md`.
+- Update Hugo with `scripts/update_hugo.sh`, which keeps it within the range in `themes/blowfish/config.toml` and writes `HUGO_VERSION`, `HUGO_SHA256`, and the range in `README.md`. Check the build with `scripts/run_pinned_hugo.sh --gc --minify`, which runs the pinned version instead of the `hugo` on `PATH`.
 - Use `warnf` for Hugo template debugging because minification removes HTML comments.
 
 ## AWS Amplify
@@ -30,4 +30,4 @@ Hugo publishes original images as they are, so remove their metadata with `uv ru
 
 ## Validation
 
-Before pushing, run `uvx pre-commit run --all-files`, `uv run --with pyvips python -m unittest discover -s tests`, `tests/test_update_blowfish.sh`, and `tests/test_update_hugo.sh`, and commit any files the hooks reformat. Stage new files first, because `--all-files` skips untracked files. CI runs the same hooks, and `core.hooksPath` points at git-defender, so `pre-commit install` cannot run them at commit time. CI does not run the tests.
+Before pushing, run `uvx pre-commit run --all-files`, `uv run --with pyvips python -m unittest discover -s tests`, `tests/test_run_pinned_hugo.sh`, `tests/test_update_blowfish.sh`, and `tests/test_update_hugo.sh`, and commit any files the hooks reformat. Stage new files first, because `--all-files` skips untracked files. CI runs the same hooks, and `core.hooksPath` points at git-defender, so `pre-commit install` cannot run them at commit time. CI does not run the tests.

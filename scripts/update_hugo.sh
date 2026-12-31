@@ -171,7 +171,7 @@ main() {
 
   write_amplify "$target" "$sha"
   sync_readme_range "$min" "$max"
-  echo "Updated amplify.yml and README.md. Run 'hugo --gc --minify' to check the build."
+  echo "Updated amplify.yml and README.md. Run 'scripts/run_pinned_hugo.sh --gc --minify' to check the build."
 }
 
 main "$@"
