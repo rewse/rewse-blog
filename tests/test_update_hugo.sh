@@ -177,4 +177,40 @@ printf 'max = "0.173.0"\n' >> "$MINONLY/themes/blowfish/config.toml"
 "$MINONLY/scripts/update_hugo.sh" >/dev/null
 expect_line "$MINONLY/README.md" "- Hugo 0.168.0 to 0.173.0"
 
+# A malformed bound in the theme config fails before sed runs or any file
+# changes. The explicit version skips the release lookup, which would
+# otherwise reject the bound by accident. A sed wrapper on PATH logs each call.
+SED_LOG="$TMP_DIR/sed.log"
+SED_STUB_DIR="$TMP_DIR/sed-bin"
+mkdir -p "$SED_STUB_DIR"
+cat > "$SED_STUB_DIR/sed" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "$SED_LOG"
+exec $(command -v sed) "\$@"
+EOF
+chmod +x "$SED_STUB_DIR/sed"
+for field in min max; do
+  BAD="$TMP_DIR/bad-$field"
+  make_site "$BAD"
+  if [[ "$field" == min ]]; then
+    printf '[module]\n[module.hugoVersion]\nmin = "0.170.0/;e echo pwned;#"\nmax = "0.172.0"\n' \
+      > "$BAD/themes/blowfish/config.toml"
+  else
+    printf '[module]\n[module.hugoVersion]\nmin = "0.168.0"\nmax = "0.172.0/;e echo pwned;#"\n' \
+      > "$BAD/themes/blowfish/config.toml"
+  fi
+  cp "$BAD/amplify.yml" "$TMP_DIR/amplify.bad"
+  cp "$BAD/README.md" "$TMP_DIR/readme.bad"
+  : > "$SED_LOG"
+  if OUTPUT=$(PATH="$SED_STUB_DIR:$PATH" "$BAD/scripts/update_hugo.sh" 0.171.1 2>&1); then
+    fail "Update succeeded with a malformed $field:" "$OUTPUT"
+  fi
+  [[ "$OUTPUT" == *"Invalid Hugo $field in "*"/bad-$field/themes/blowfish/config.toml"* ]] ||
+    fail "Expected an invalid $field error:" "$OUTPUT"
+  [[ "$OUTPUT" != *pwned* ]] || fail "Error output echoes the malformed $field:" "$OUTPUT"
+  [[ ! -s "$SED_LOG" ]] || fail "sed ran with a malformed $field:" "$(cat "$SED_LOG")"
+  cmp -s "$BAD/amplify.yml" "$TMP_DIR/amplify.bad" || fail "amplify.yml changed with a malformed $field"
+  cmp -s "$BAD/README.md" "$TMP_DIR/readme.bad" || fail "README.md changed with a malformed $field"
+done
+
 printf 'PASS: Hugo selection, checksum, and file updates work\n'

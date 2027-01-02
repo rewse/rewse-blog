@@ -132,6 +132,12 @@ main() {
   min=$(theme_hugo_bound min)
   max=$(theme_hugo_bound max)
   [[ -n "$min" ]] || die "No [module.hugoVersion] min in $THEME_CONFIG"
+  # The bounds come from a third-party submodule and end up in sed programs,
+  # so only plain X.Y.Z versions are accepted. The values are not echoed.
+  [[ "$min" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+    die "Invalid Hugo min in $THEME_CONFIG: expected a version like 0.168.0"
+  [[ -z "$max" || "$max" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+    die "Invalid Hugo max in $THEME_CONFIG: expected a version like 0.172.0"
   range=$(range_text "$min" "$max")
   echo "Blowfish supports Hugo $range"
 
